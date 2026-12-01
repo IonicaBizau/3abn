@@ -6,8 +6,6 @@ const ThreeAbn = require("../lib")
     , Tilda = require("tilda")
     , Logger = require("bug-killer")
     , Diable = require("diable")
-    , CliUpdate = require("cli-update")
-    , CliBox = require("cli-box")
     , cliResize = require("cli-resize")
     ;
 
@@ -27,31 +25,59 @@ new Tilda(`${__dirname}/../package.json`, {
     const player = new ThreeAbn();
     const interactive = !daemon && process.stdin.isTTY;
 
+    const tty = !!process.stdout.isTTY
+        , color = tty && !process.env.NO_COLOR
+        , paint = code => text => color ? `\x1b[${code}m${text}\x1b[0m` : text
+        , bold = paint("1"), dim = paint("2"), red = paint("31"), green = paint("32"), cyan = paint("36")
+        , fit = (text, width) => text.length > width ? `${text.slice(0, width - 1)}…` : text
+        ;
+
     function render () {
         if (daemon) { return; }
 
-        const width = Math.max(10, CliUpdate.columns - 4)
-            , songs = player.songInfo && player.songInfo.playlist || []
-            , recent = songs.slice(-Math.max(0, CliUpdate.rows - 8))
-            , lines = ["3ABN Radio Music Channel", "─".repeat(width)]
+        const cols = process.stdout.columns || 80
+            , rows = process.stdout.rows || 24
+            , width = Math.max(20, Math.min(cols, 100) - 4)
+            , info = player.songInfo
+            , songs = info && info.playlist || []
+            , top = []
+            , bottom = []
+            , rule = dim("─".repeat(width))
             ;
 
-        if (player.songInfo) {
-            lines.push(...recent.map(song => `${song.date.format("HH:mm")}  ${song.title}`));
-            lines.push("", `Now playing: ${player.songInfo.playing}`);
-            if (player.liked_current_song) { lines.push("♥ Saved to favorites"); }
+        const status = player.is_playing ? green("● LIVE") : dim("○ connecting")
+            , title = "♪ 3ABN Radio · Music Channel"
+            , gap = " ".repeat(Math.max(1, width - title.length - (player.is_playing ? 6 : 12)))
+            ;
+
+        top.push(bold(cyan(title)) + gap + status, rule);
+
+        bottom.push(rule);
+        if (info) {
+            bottom.push(dim("NOW PLAYING"), bold(fit((info.playing || "Unknown").replace(/^\s*\d{1,2}:\d{2}\s*[ap]m\s*-\s*/i, ""), width)));
+            bottom.push(player.liked_current_song ? red("♥ Saved to favorites") : "");
         } else {
-            lines.push(player.is_playing ? "Playing — waiting for song information" : "Connecting...");
+            bottom.push(dim(player.is_playing ? "Waiting for song information…" : "Connecting to the stream…"), "", "");
         }
-        lines.push("", "L save song  •  Q quit");
-        if (process.stdout.isTTY) {
-            CliUpdate.render(CliBox({ fullscreen: true, hAlign: "left", vAlign: "bottom" }, lines.join("\n")));
+        bottom.push(rule, `${bold("L")} ${dim("save song")}   ${bold("Q")} ${dim("quit")}`);
+
+        const room = Math.max(0, (tty ? rows - 1 : songs.length + top.length) - top.length - bottom.length)
+            , recent = songs.slice(-room).map(song =>
+                `${dim(song.date.format("HH:mm"))}  ${fit(song.title, width - 7)}`
+              )
+            , filler = tty ? new Array(Math.max(0, room - recent.length)).fill("") : []
+            , lines = [...top, ...filler, ...recent, ...bottom].map(l => `  ${l}`)
+            ;
+
+        if (tty) {
+            process.stdout.write(`\x1b[H${lines.join("\x1b[K\n")}\x1b[J`);
         } else {
             console.log(lines.join("\n"));
         }
     }
 
     function quit (code = 0) {
+        if (tty && !daemon) { process.stdout.write("\x1b[?25h\x1b[?1049l"); }
         if (process.stdin.isRaw) { process.stdin.setRawMode(false); }
         player.stop();
         process.exit(code);
@@ -77,6 +103,7 @@ new Tilda(`${__dirname}/../package.json`, {
 
     process.on("SIGINT", () => quit());
     process.on("SIGTERM", () => quit());
+    if (tty && !daemon) { process.stdout.write("\x1b[?1049h\x1b[?25l"); }
     cliResize(render);
     render();
 });
