@@ -1,6 +1,6 @@
 {
   "name": "3abn",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "description": "A 3ABN radio client in the terminal.",
   "main": "lib/index.js",
   "dependencies": {
